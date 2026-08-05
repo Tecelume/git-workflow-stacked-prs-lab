@@ -1,6 +1,6 @@
 # GitHub Stacked PRs Workflow Lab
 
-Private Tecelume laboratory for validating whether GitHub Stacked PRs can
+Public Tecelume laboratory for validating whether GitHub Stacked PRs can
 support a workflow with small Jira-linked PRs and coordinated delivery.
 
 This repository contains synthetic code and fictitious `LAB-*` keys only. It

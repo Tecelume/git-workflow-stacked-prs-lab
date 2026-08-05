@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Private laboratory for validating GitHub Stacked PR semantics. No MadeiraMadeira
+Public synthetic laboratory for validating GitHub Stacked PR semantics. No MadeiraMadeira
 source code, credentials, production data, or proprietary business content.
 
 - Use `rtk` for shell commands. Use `rtk proxy` only when the wrapper cannot
@@ -13,4 +13,3 @@ source code, credentials, production data, or proprietary business content.
   workflow against branches created for this laboratory.
 - Record repository configuration, command version, workflow run, PR, commit,
   and observed result before drawing conclusions.
-
