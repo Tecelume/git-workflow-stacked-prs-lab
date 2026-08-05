@@ -1,0 +1,39 @@
+name: production-observer
+
+on:
+  push:
+    branches:
+      - production
+
+permissions:
+  contents: read
+
+jobs:
+  observe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record push evidence
+        env:
+          EVENT_PATH: ${{ github.event_path }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          event = json.loads(Path(os.environ["EVENT_PATH"]).read_text())
+          evidence = {
+              "before": event.get("before"),
+              "after": event.get("after"),
+              "commit_count": len(event.get("commits", [])),
+              "created": event.get("created"),
+              "forced": event.get("forced"),
+          }
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          summary.write_text(
+              "## Production push evidence\n\n```json\n"
+              + json.dumps(evidence, indent=2)
+              + "\n```\n"
+          )
+          print(json.dumps(evidence, sort_keys=True))
+          PY
