@@ -32,10 +32,13 @@ does not define MadeiraMadeira policy.
 No result is generalized until the repository configuration matches the
 target repository and the evidence is recorded.
 
+## Results
+
+- [Native Stacked PRs baseline — 2026-08-05](docs/baseline-results-2026-08-05.md)
+
 ## Local checks
 
 ```bash
 rtk python3 -m unittest discover -s tests -v
 rtk git diff --check
 ```
-
