@@ -14,7 +14,7 @@ def _duration_seconds(start: str, end: str) -> int:
     return int((_timestamp(end) - _timestamp(start)).total_seconds())
 
 
-def _size_band(changes: int) -> str:
+def classify_size_band(changes: int) -> str:
     if changes < 100:
         return "elite"
     if changes <= 155:
@@ -104,7 +104,7 @@ def model_pull_request(
             "included": matched_prefix is None,
             "matched_prefix": matched_prefix,
         },
-        "pr_size": {"changes": changes, "band": _size_band(changes)},
+        "pr_size": {"changes": changes, "band": classify_size_band(changes)},
         "phases": {
             "coding": coding,
             "pickup": pickup,
