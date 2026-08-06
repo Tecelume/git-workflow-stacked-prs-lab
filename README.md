@@ -35,6 +35,7 @@ target repository and the evidence is recorded.
 ## Results
 
 - [Native Stacked PRs baseline — 2026-08-05](docs/baseline-results-2026-08-05.md)
+- [Protected Stacked PRs — approval gate — 2026-08-06](docs/protected-stack-results-2026-08-06.md)
 
 ## Local checks
 
