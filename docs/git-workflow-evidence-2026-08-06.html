@@ -1,0 +1,997 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="description" content="Relatório com evidências sobre pull requests empilhados, merge queues, desenvolvedores concorrentes e opções de workflow de entrega.">
+  <title>Stacked PRs sob concorrência — Relatório de evidências</title>
+  <style>
+    :root {
+      --bg: #07110e;
+      --bg-soft: #0c1915;
+      --surface: #10211b;
+      --surface-strong: #152b23;
+      --text: #f2f7f4;
+      --muted: #a8bbb2;
+      --faint: #71857c;
+      --line: rgba(223, 241, 232, 0.14);
+      --line-strong: rgba(223, 241, 232, 0.26);
+      --green: #6ce5a6;
+      --green-strong: #35c985;
+      --amber: #ffbe62;
+      --red: #ff8a78;
+      --blue: #8ebcff;
+      --paper: #fbfcfb;
+      --ink: #13231c;
+      --shadow: 0 28px 80px rgba(0, 0, 0, 0.25);
+      --radius-sm: 0.65rem;
+      --radius: 1rem;
+      --radius-lg: 1.45rem;
+      --content: 76rem;
+      --measure: 68ch;
+      --space-1: 0.35rem;
+      --space-2: 0.65rem;
+      --space-3: 1rem;
+      --space-4: 1.5rem;
+      --space-5: 2rem;
+      --space-6: 3rem;
+      --space-7: 4.5rem;
+      --space-8: 7rem;
+    }
+
+    * { box-sizing: border-box; }
+
+    html {
+      scroll-behavior: smooth;
+      background: var(--bg);
+    }
+
+    body {
+      margin: 0;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 85% 7%, rgba(53, 201, 133, 0.12), transparent 24rem),
+        linear-gradient(180deg, #07110e 0%, #0a1512 45%, #07110e 100%);
+      font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 1rem;
+      line-height: 1.65;
+      text-rendering: optimizeLegibility;
+    }
+
+    a {
+      color: var(--green);
+      text-underline-offset: 0.22em;
+      text-decoration-thickness: 0.08em;
+    }
+
+    a:hover { color: #9af0c4; }
+
+    a:focus-visible,
+    button:focus-visible {
+      outline: 3px solid var(--amber);
+      outline-offset: 4px;
+    }
+
+    .skip-link {
+      position: fixed;
+      top: 0.75rem;
+      left: 0.75rem;
+      z-index: 100;
+      padding: 0.75rem 1rem;
+      color: var(--ink);
+      background: var(--amber);
+      border-radius: var(--radius-sm);
+      transform: translateY(-180%);
+    }
+
+    .skip-link:focus { transform: translateY(0); }
+
+    .shell {
+      width: min(calc(100% - 2rem), var(--content));
+      margin-inline: auto;
+    }
+
+    header {
+      min-height: 82vh;
+      display: grid;
+      align-items: center;
+      padding-block: var(--space-7);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      margin: 0 0 var(--space-4);
+      color: var(--green);
+      font-size: 0.77rem;
+      font-weight: 760;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+    }
+
+    .eyebrow::before {
+      width: 2rem;
+      height: 2px;
+      content: "";
+      background: currentColor;
+    }
+
+    h1, h2, h3 {
+      margin: 0;
+      font-weight: 730;
+      line-height: 1.08;
+      letter-spacing: -0.035em;
+    }
+
+    h1 {
+      max-width: 13ch;
+      font-size: clamp(3rem, 8vw, 7.8rem);
+    }
+
+    h2 {
+      max-width: 19ch;
+      font-size: clamp(2rem, 4vw, 3.8rem);
+    }
+
+    h3 {
+      font-size: clamp(1.15rem, 2vw, 1.45rem);
+      letter-spacing: -0.02em;
+    }
+
+    .hero-copy {
+      max-width: 58ch;
+      margin: var(--space-5) 0 0;
+      color: var(--muted);
+      font-size: clamp(1.05rem, 2vw, 1.32rem);
+    }
+
+    .hero-copy strong { color: var(--text); }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-3);
+      margin-top: var(--space-5);
+    }
+
+    .button {
+      min-height: 3rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0.8rem 1.2rem;
+      border: 1px solid var(--line-strong);
+      border-radius: 999px;
+      color: var(--text);
+      background: transparent;
+      font: inherit;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    .button-primary {
+      color: #062116;
+      background: var(--green);
+      border-color: var(--green);
+    }
+
+    .button-primary:hover { color: #062116; background: #94f2c1; }
+
+    .hero-meta {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 1px;
+      margin-top: var(--space-7);
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--line);
+      box-shadow: var(--shadow);
+    }
+
+    .metric {
+      min-height: 8.5rem;
+      padding: var(--space-4);
+      background: rgba(12, 25, 21, 0.92);
+    }
+
+    .metric strong {
+      display: block;
+      color: var(--text);
+      font-size: clamp(2rem, 4vw, 3.6rem);
+      line-height: 1;
+    }
+
+    .metric span {
+      display: block;
+      margin-top: var(--space-2);
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+
+    .report-layout {
+      display: grid;
+      grid-template-columns: 15rem minmax(0, 1fr);
+      gap: clamp(2rem, 5vw, 5.5rem);
+      padding-block: var(--space-7) var(--space-8);
+    }
+
+    .toc {
+      position: sticky;
+      top: 1.5rem;
+      align-self: start;
+      padding: var(--space-4);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: rgba(12, 25, 21, 0.82);
+      backdrop-filter: blur(14px);
+    }
+
+    .toc strong {
+      display: block;
+      margin-bottom: var(--space-3);
+      color: var(--faint);
+      font-size: 0.72rem;
+      letter-spacing: 0.13em;
+      text-transform: uppercase;
+    }
+
+    .toc ol {
+      display: grid;
+      gap: 0.55rem;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .toc a {
+      display: block;
+      padding: 0.2rem 0;
+      color: var(--muted);
+      font-size: 0.9rem;
+      text-decoration: none;
+    }
+
+    .toc a:hover { color: var(--text); }
+
+    main { min-width: 0; }
+
+    section {
+      padding-block: var(--space-7);
+      border-top: 1px solid var(--line);
+      scroll-margin-top: 1.5rem;
+    }
+
+    section:first-child { padding-top: 0; border-top: 0; }
+
+    .section-intro {
+      max-width: var(--measure);
+      margin: var(--space-4) 0 0;
+      color: var(--muted);
+      font-size: 1.08rem;
+    }
+
+    .decision {
+      margin-top: var(--space-5);
+      padding: clamp(1.5rem, 4vw, 2.5rem);
+      border: 1px solid rgba(108, 229, 166, 0.35);
+      border-radius: var(--radius-lg);
+      background:
+        linear-gradient(135deg, rgba(108, 229, 166, 0.11), transparent 60%),
+        var(--surface);
+    }
+
+    .decision-label {
+      margin: 0 0 var(--space-3);
+      color: var(--green);
+      font-size: 0.76rem;
+      font-weight: 780;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .decision p {
+      max-width: 52ch;
+      margin: 0;
+      font-size: clamp(1.35rem, 3vw, 2.15rem);
+      font-weight: 680;
+      line-height: 1.27;
+      letter-spacing: -0.025em;
+    }
+
+    .evidence-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-3);
+      margin-top: var(--space-5);
+    }
+
+    .evidence-card {
+      padding: var(--space-4);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--surface);
+    }
+
+    .evidence-card p { margin: var(--space-3) 0 0; color: var(--muted); }
+
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      margin-top: var(--space-3);
+      font-size: 0.82rem;
+      font-weight: 760;
+    }
+
+    .status::before {
+      width: 0.55rem;
+      height: 0.55rem;
+      content: "";
+      border-radius: 50%;
+      background: currentColor;
+      box-shadow: 0 0 0 0.25rem color-mix(in srgb, currentColor 14%, transparent);
+    }
+
+    .success { color: var(--green); }
+    .warning { color: var(--amber); }
+    .failure { color: var(--red); }
+
+    .flow {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(8rem, 1fr));
+      align-items: stretch;
+      gap: 1.9rem;
+      margin-top: var(--space-5);
+    }
+
+    .flow-step {
+      position: relative;
+      min-height: 9rem;
+      padding: var(--space-4);
+      border: 1px solid var(--line-strong);
+      border-radius: var(--radius);
+      background: var(--surface);
+    }
+
+    .flow-step:not(:last-child)::after {
+      position: absolute;
+      top: 50%;
+      left: calc(100% + 0.35rem);
+      width: 1.2rem;
+      content: "→";
+      color: var(--faint);
+      font-size: 1.5rem;
+      line-height: 1;
+      transform: translateY(-50%);
+    }
+
+    .flow-step small {
+      display: block;
+      color: var(--faint);
+      font-size: 0.7rem;
+      font-weight: 750;
+      letter-spacing: 0.11em;
+      text-transform: uppercase;
+    }
+
+    .flow-step strong {
+      display: block;
+      margin-top: var(--space-2);
+      font-size: 1.08rem;
+      line-height: 1.35;
+    }
+
+    .flow-step span {
+      display: block;
+      margin-top: var(--space-2);
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+
+    .terminal {
+      margin-top: var(--space-4);
+      padding: var(--space-4);
+      overflow-x: auto;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      color: #d8eee3;
+      background: #050b09;
+      font: 0.88rem/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      white-space: pre-wrap;
+    }
+
+    .table-wrap {
+      margin-top: var(--space-5);
+      overflow-x: auto;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+    }
+
+    table {
+      width: 100%;
+      min-width: 52rem;
+      border-collapse: collapse;
+      background: rgba(12, 25, 21, 0.65);
+    }
+
+    th, td {
+      padding: 1rem 1.1rem;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      color: var(--faint);
+      font-size: 0.72rem;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+    }
+
+    td { color: var(--muted); }
+    td strong { color: var(--text); }
+    tr:last-child td { border-bottom: 0; }
+
+    .callout {
+      margin-top: var(--space-5);
+      padding: var(--space-4);
+      border-left: 3px solid var(--amber);
+      color: var(--muted);
+      background: rgba(255, 190, 98, 0.06);
+    }
+
+    .callout strong { color: var(--text); }
+
+    .two-column {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-5);
+      margin-top: var(--space-5);
+    }
+
+    .prose h3 { margin-bottom: var(--space-3); }
+    .prose p { margin: 0 0 var(--space-3); color: var(--muted); }
+
+    ul, ol { color: var(--muted); }
+    li + li { margin-top: 0.45rem; }
+    li strong { color: var(--text); }
+
+    .roadmap {
+      display: grid;
+      gap: 1px;
+      margin-top: var(--space-5);
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--line);
+      counter-reset: phase;
+    }
+
+    .roadmap article {
+      display: grid;
+      grid-template-columns: 3.5rem 1fr;
+      gap: var(--space-3);
+      padding: var(--space-4);
+      background: var(--surface);
+      counter-increment: phase;
+    }
+
+    .roadmap article::before {
+      display: grid;
+      width: 2.5rem;
+      height: 2.5rem;
+      place-items: center;
+      content: counter(phase, decimal-leading-zero);
+      border: 1px solid var(--line-strong);
+      border-radius: 50%;
+      color: var(--green);
+      font-weight: 780;
+    }
+
+    .roadmap h3 { margin-top: 0.2rem; }
+    .roadmap p { margin: 0.65rem 0 0; color: var(--muted); }
+
+    .sources {
+      columns: 2 22rem;
+      column-gap: var(--space-5);
+      margin-top: var(--space-5);
+      padding-left: 1.25rem;
+    }
+
+    .sources li {
+      break-inside: avoid;
+      margin-bottom: 0.7rem;
+    }
+
+    footer {
+      padding-block: var(--space-6);
+      border-top: 1px solid var(--line);
+      color: var(--faint);
+      font-size: 0.86rem;
+    }
+
+    @media (max-width: 920px) {
+      header { min-height: auto; }
+      .hero-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .metric:last-child { grid-column: 1 / -1; }
+      .report-layout { grid-template-columns: 1fr; }
+      .toc { position: static; }
+      .toc ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .flow-step::after { display: none; }
+    }
+
+    @media (max-width: 620px) {
+      :root { --space-7: 3.25rem; --space-8: 4.5rem; }
+      .shell { width: min(calc(100% - 1.25rem), var(--content)); }
+      h1 { font-size: clamp(2.7rem, 16vw, 4.7rem); }
+      .hero-meta,
+      .evidence-grid,
+      .flow,
+      .two-column { grid-template-columns: 1fr; }
+      .metric:last-child { grid-column: auto; }
+      .toc ol { grid-template-columns: 1fr; }
+      .roadmap article { grid-template-columns: 2.8rem 1fr; }
+      .button { width: 100%; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { transition-duration: 0.01ms !important; }
+    }
+
+    @media print {
+      :root {
+        --bg: #fff;
+        --surface: #fff;
+        --surface-strong: #f5f7f6;
+        --text: #14231d;
+        --muted: #40524a;
+        --faint: #65766e;
+        --line: rgba(20, 35, 29, 0.16);
+        --line-strong: rgba(20, 35, 29, 0.28);
+      }
+      body { background: #fff; }
+      header { min-height: auto; padding-block: 2rem; }
+      .shell { width: 100%; }
+      .hero-actions, .toc { display: none; }
+      .hero-meta { box-shadow: none; }
+      .metric, .decision, .evidence-card, .flow-step, .roadmap article { background: #fff; }
+      .report-layout { display: block; padding-block: 1rem; }
+      section { break-inside: avoid; padding-block: 2rem; }
+      a { color: inherit; text-decoration: underline; }
+      .terminal { color: #13231c; background: #f4f6f5; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#report">Ir para o relatório</a>
+
+  <header>
+    <div class="shell">
+      <p class="eyebrow">Evidências de workflow de engenharia · 06 ago 2026</p>
+      <h1>Stacked PRs sob concorrência.</h1>
+      <p class="hero-copy">
+        Stacks ajudam um desenvolvedor a publicar mudanças pequenas e dependentes.
+        <strong>Sozinhas, não coordenam uma branch compartilhada e disputada.</strong>
+        Este relatório testa essa diferença com PRs protegidas, GitHub Merge Queue
+        e três stacks concorrentes.
+      </p>
+      <div class="hero-actions">
+        <a class="button button-primary" href="#decision">Ler a decisão</a>
+        <button class="button" type="button" onclick="window.print()">Imprimir ou exportar PDF</button>
+      </div>
+
+      <div class="hero-meta" aria-label="Resumo do experimento">
+        <div class="metric"><strong>3</strong><span>stacks concorrentes reais</span></div>
+        <div class="metric"><strong>6</strong><span>camadas de PR verdes</span></div>
+        <div class="metric"><strong>2</strong><span>stacks compatíveis integradas</span></div>
+        <div class="metric"><strong>1</strong><span>stack conflitante recusada</span></div>
+        <div class="metric"><strong>2</strong><span>pushes separados em production</span></div>
+      </div>
+    </div>
+  </header>
+
+  <div class="shell report-layout">
+    <nav class="toc" aria-label="Seções do relatório">
+      <strong>Conteúdo</strong>
+      <ol>
+        <li><a href="#decision">Decisão</a></li>
+        <li><a href="#reference-flow">Fluxo de referência</a></li>
+        <li><a href="#approval">Gate de aprovação</a></li>
+        <li><a href="#queue">Fila nativa</a></li>
+        <li><a href="#concurrency">Três stacks</a></li>
+        <li><a href="#metrics">Cuidado com LinearB</a></li>
+        <li><a href="#tools">Opções de ferramentas</a></li>
+        <li><a href="#guardrails">Guardrails enxutos</a></li>
+        <li><a href="#plan">Próximos testes</a></li>
+        <li><a href="#sources">Fontes</a></li>
+      </ol>
+    </nav>
+
+    <main id="report">
+      <section id="decision">
+        <p class="eyebrow">Decisão</p>
+        <h2>Boa ferramenta de autoria. Sistema de entrega incompleto.</h2>
+        <p class="section-intro">
+          Ainda não devemos padronizar somente o <code>gh-stack</code>. Vale
+          continuar testando-o como forma opcional de criar e revisar mudanças
+          pequenas e dependentes, enquanto proteção e merge queue no servidor
+          controlam a ordem global de integração.
+        </p>
+
+        <div class="decision">
+          <p class="decision-label">Arquitetura recomendada</p>
+          <p>PRs pequenas e autocontidas + reviews reais + merge queue protegida + guardrails determinísticos e enxutos.</p>
+        </div>
+
+        <div class="evidence-grid">
+          <article class="evidence-card">
+            <h3>Atomicidade por stack funcionou</h3>
+            <p>A stack conflitante de duas PRs falhou sem integrar parcialmente nenhuma camada.</p>
+            <span class="status success">Comprovado no laboratório</span>
+          </article>
+          <article class="evidence-card">
+            <h3>Coordenação global estava ausente</h3>
+            <p>Duas stacks compatíveis chegaram como duas atualizações independentes da branch-alvo.</p>
+            <span class="status warning">Exige fila no servidor</span>
+          </article>
+          <article class="evidence-card">
+            <h3>A proteção foi respeitada</h3>
+            <p>Autoaprovação e merge atômico sem aprovação foram recusados.</p>
+            <span class="status success">Guardrail preservado</span>
+          </article>
+          <article class="evidence-card">
+            <h3>A disponibilidade variou</h3>
+            <p>O repo público ofereceu queue/proteção, mas não a API de stacks em private preview.</p>
+            <span class="status failure">Bloqueio para rollout</span>
+          </article>
+        </div>
+      </section>
+
+      <section id="reference-flow">
+        <p class="eyebrow">Topologia de referência</p>
+        <h2>Use o fluxo como cenário, não como política.</h2>
+        <p class="section-intro">
+          A topologia feature → release → staging recebida é útil para testes.
+          Ela não deve virar política determinística antes da confirmação das
+          branches reais, workflow do Jira, eventos de deploy e regras de
+          ingestão da LinearB.
+        </p>
+
+        <div class="flow" aria-label="Fluxo de entrega de referência">
+          <div class="flow-step">
+            <small>Fatia de review</small>
+            <strong>Branch de feature</strong>
+            <span>Uma subtask, implementação e testes focados.</span>
+          </div>
+          <div class="flow-step">
+            <small>Task integrada</small>
+            <strong>Branch de release</strong>
+            <span>Compõe fatias aprovadas e pode adicionar evidência integrada.</span>
+          </div>
+          <div class="flow-step">
+            <small>Ambiente</small>
+            <strong>Branch de staging</strong>
+            <span>Valida a entrega integrada com stakeholders.</span>
+          </div>
+          <div class="flow-step">
+            <small>Alvo protegido</small>
+            <strong>Production</strong>
+            <span>Fila, checks, review e evidência de deploy decidem a promoção.</span>
+          </div>
+        </div>
+
+        <div class="two-column">
+          <div class="prose">
+            <h3>Corte recomendado</h3>
+            <ul>
+              <li>Uma unidade autocontida por PR de subtask.</li>
+              <li>Testes relacionados ficam com a mudança de comportamento.</li>
+              <li>Toda camada permanece buildável.</li>
+              <li>Testes integrados podem entrar em uma camada posterior.</li>
+            </ul>
+          </div>
+          <div class="prose">
+            <h3>Evitar</h3>
+            <ul>
+              <li>Testes separados apenas para reduzir tamanho.</li>
+              <li>Review adiado até depois de staging.</li>
+              <li>PR final grande que esconda a entrega completa.</li>
+              <li>Topologia escolhida apenas para manipular métrica.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="approval">
+        <p class="eyebrow">Experimento 01</p>
+        <h2>Gates estritos de review pararam a stack.</h2>
+        <p class="section-intro">
+          O laboratório público exigiu CI verde, uma aprovação, descarte de
+          review obsoleto, aprovação do último push, histórico linear e ausência
+          de bypass administrativo.
+        </p>
+
+        <div class="terminal" role="region" aria-label="Approval gate output">$ gh pr review 7 --approve
+GraphQL: Review Can not approve your own pull request
+
+$ gh stack merge --yes --rebase
+New changes require approval from someone other than the last pusher.
+Stack merges are atomic, so nothing was merged.</div>
+
+        <div class="callout">
+          <strong>O que comprova:</strong> o autor não conseguiu satisfazer o
+          próprio gate, e o merge nativo da stack não burlou a proteção. Ainda é
+          necessária uma segunda identidade autorizada para testar a invalidação
+          de approvals após rebases em cascata.
+        </div>
+      </section>
+
+      <section id="queue">
+        <p class="eyebrow">Experimento 02</p>
+        <h2>A fila coordenou desenvolvedores independentes.</h2>
+        <p class="section-intro">
+          A GitHub Merge Queue formou branches temporárias de
+          <code>merge_group</code>, executou CI combinado e atualizou
+          <code>production</code> somente após o estado acumulado passar.
+        </p>
+
+        <div class="table-wrap" role="region" aria-label="Evidências da merge queue" tabindex="0">
+          <table>
+            <thead>
+              <tr><th>Cenário</th><th>PRs</th><th>Evidência da fila</th><th>Resultado no alvo</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>PR isolada</strong></td>
+                <td>#7</td>
+                <td><a href="https://github.com/Tecelume/git-workflow-stacked-prs-lab/actions/runs/31060535103">merge_group 31060535103</a></td>
+                <td>Um push em production</td>
+              </tr>
+              <tr>
+                <td><strong>Par compatível</strong></td>
+                <td>#14 + #11</td>
+                <td><a href="https://github.com/Tecelume/git-workflow-stacked-prs-lab/actions/runs/31060811732">31060811732</a> + <a href="https://github.com/Tecelume/git-workflow-stacked-prs-lab/actions/runs/31060812894">31060812894</a></td>
+                <td>Mesmo instante de merge; um push</td>
+              </tr>
+              <tr>
+                <td><strong>Par conflitante</strong></td>
+                <td>#12 + #13</td>
+                <td><a href="https://github.com/Tecelume/git-workflow-stacked-prs-lab/actions/runs/31060854443">A passou no CI combinado</a>; C não recebeu novo grupo</td>
+                <td>A integrou; C ficou DIRTY</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout">
+          <strong>Limite:</strong> a fila nativa coordena PRs direcionadas à
+          branch protegida. Ela não cria stacks nem infere dependências locais
+          ocultas. O CI precisa tratar eventos <code>merge_group</code>.
+        </div>
+      </section>
+
+      <section id="concurrency">
+        <p class="eyebrow">Experimento 03</p>
+        <h2>Três stacks disputaram. Duas venceram. Uma parou de forma segura.</h2>
+        <p class="section-intro">
+          Três subagentes usaram clones isolados para submeter três stacks reais
+          de duas camadas a partir do mesmo trunk. A e B eram compatíveis. C
+          alterou os mesmos arquivos de A com comportamento incompatível.
+        </p>
+
+        <div class="table-wrap" role="region" aria-label="Resultados das stacks concorrentes" tabindex="0">
+          <table>
+            <thead>
+              <tr><th>Dev</th><th>Stack</th><th>Camadas</th><th>Resultado</th><th>Efeito em production</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>B</strong></td><td>#3</td><td>LAB-421 → LAB-422</td>
+                <td><span class="status success">Integrada</span></td><td>Push <code>3d1ee5d</code></td>
+              </tr>
+              <tr>
+                <td><strong>A</strong></td><td>#6</td><td>LAB-411 → LAB-412</td>
+                <td><span class="status success">Integrada</span></td><td>Push <code>3b079bd</code></td>
+              </tr>
+              <tr>
+                <td><strong>C</strong></td><td>#9</td><td>LAB-431 → LAB-432</td>
+                <td><span class="status failure">Recusada atomicamente</span></td><td>Sem merge parcial</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="terminal" role="region" aria-label="Conflicting stack output">Merging #7, #8 into production via rebase...
+✗ merge failed: Base branch was modified. Review and try the merge again.
+Stack merges are atomic, so nothing was merged.</div>
+
+        <div class="evidence-grid">
+          <article class="evidence-card">
+            <h3>Atômico por stack</h3>
+            <p>C perdeu a disputa, mas nenhuma de suas duas PRs chegou parcialmente.</p>
+            <span class="status success">Comportamento forte</span>
+          </article>
+          <article class="evidence-card">
+            <h3>Não atômico entre stacks</h3>
+            <p>A e B produziram pushes independentes e não tiveram CI combinado pré-merge.</p>
+            <span class="status warning">A fila continua necessária</span>
+          </article>
+        </div>
+      </section>
+
+      <section id="metrics">
+        <p class="eyebrow">Medição</p>
+        <h2>Um diff menor ainda não prova Cycle Time melhor.</h2>
+        <p class="section-intro">
+          A stack-base produziu PRs de 46, 24 e 24 linhas alteradas. As 94 linhas
+          combinadas já estavam na faixa elite modelada. Não havia review humano,
+          transição Jira, evento de deploy ou resultado real da LinearB.
+        </p>
+
+        <div class="two-column">
+          <div class="prose">
+            <h3>O que o GitHub comprova</h3>
+            <ul>
+              <li>Linhas e arquivos alterados.</li>
+              <li>Timestamps de PR, review, commit, check e merge.</li>
+              <li>Branches-alvo e grupos da fila.</li>
+              <li>Eventos de deploy, quando emitidos.</li>
+            </ul>
+          </div>
+          <div class="prose">
+            <h3>O que exige LinearB + Jira</h3>
+            <ul>
+              <li>Inclusão ou exclusão real.</li>
+              <li>Fases Coding, Pickup, Review e Deploy.</li>
+              <li>Cycle Time total.</li>
+              <li>Atribuição correta à subtask.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="callout">
+          <strong>Regra de aceite:</strong> uma topologia só é aceita quando a
+          ingestão real da LinearB representa a semântica verdadeira da entrega.
+          Uma PR de promoção pode ser medida de forma diferente das camadas.
+        </div>
+      </section>
+
+      <section id="tools">
+        <p class="eyebrow">Análise de mercado</p>
+        <h2>Teste filas conscientes de stacks, não só CLIs de stack.</h2>
+        <p class="section-intro">
+          A principal lacuna é coordenação global. Mergify e Aviator fazem as
+          promessas oficiais mais fortes sobre tratar uma stack inteira como
+          unidade da fila. Trunk é interessante quando a fila é a necessidade central.
+        </p>
+
+        <div class="table-wrap" role="region" aria-label="Comparação de ferramentas" tabindex="0">
+          <table>
+            <thead>
+              <tr><th>Opção</th><th>Autoria</th><th>Fila global</th><th>Por que testar</th><th>Principal cuidado</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>GitHub gh-stack</strong></td><td>Preview nativo</td><td>Recurso separado</td><td>Menor distância do fluxo atual</td><td>Private preview e disponibilidade dividida</td></tr>
+              <tr><td><strong>GitHub Queue</strong></td><td>Não</td><td>Sim</td><td>CI combinado e proteção nativos</td><td>Não conhece a intenção da stack local</td></tr>
+              <tr><td><strong>Mergify</strong></td><td>Sim</td><td>Conhece stacks</td><td>Fila da cadeia, batching e cascade dequeue</td><td>App, custo e contrato Depends-On</td></tr>
+              <tr><td><strong>Aviator</strong></td><td>Sim</td><td>Conhece stacks</td><td>Valida a stack como uma unidade</td><td>Representação do merge e modos de bypass</td></tr>
+              <tr><td><strong>Trunk</strong></td><td>Outra ferramenta</td><td>Sim</td><td>Detecta dependência e processa com segurança</td><td>Latência sequencial e enqueue separado</td></tr>
+              <tr><td><strong>Graphite</strong></td><td>UX madura</td><td>Fila própria</td><td>Experiência de review e navegação</td><td>Workspace, licença e POC de políticas</td></tr>
+              <tr><td><strong>Git Town</strong></td><td>Local</td><td>Fila do forge</td><td>Baixo lock-in no ciclo de branches</td><td>Não é coordenador hospedado</td></tr>
+              <tr><td><strong>Sapling</strong></td><td>Stacks de commits</td><td>Não</td><td>Modelo local poderoso</td><td>PRs sobrepostas exigem ReviewStack</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="guardrails">
+        <p class="eyebrow">Camada interna</p>
+        <h2>Construa a cola de políticas, não outra plataforma de código.</h2>
+        <p class="section-intro">
+          Uma skill enxuta e scripts determinísticos continuam valiosos porque
+          ferramentas de mercado não conhecem o contrato interno de identidade
+          e aprovação. Providers devem permanecer trocáveis atrás de capacidades.
+        </p>
+
+        <div class="two-column">
+          <div class="prose">
+            <h3>Devemos possuir estes guardrails</h3>
+            <ul>
+              <li>Ler instruções do repositório antes das mudanças.</li>
+              <li>Identidade exata da subtask Jira por PR.</li>
+              <li>Não citar a task mãe quando PRs filhas dirigem métricas.</li>
+              <li>Consistência entre branch, commit, título e corpo.</li>
+              <li>Implementação e testes relacionados juntos.</li>
+              <li>Aprovação antes de mutações e verificação depois.</li>
+              <li>Aviso antes de rebases invalidarem reviews.</li>
+            </ul>
+          </div>
+          <div class="prose">
+            <h3>Não devemos construir isto</h3>
+            <ul>
+              <li>Cliente Git customizado sem necessidade.</li>
+              <li>Merge queue própria.</li>
+              <li>Workflows ou status Jira inventados.</li>
+              <li>Resultados sintéticos da LinearB.</li>
+              <li>Bypass de reviews ou checks.</li>
+              <li>Núcleo de política acoplado ao provider.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="plan">
+        <p class="eyebrow">Próxima validação</p>
+        <h2>Um piloto controlado pode fechar as lacunas restantes.</h2>
+        <p class="section-intro">
+          Execute o mesmo contrato de evidências em repositórios representativos.
+          Mude uma variável por vez e preserve PRs, checks, eventos de deploy e
+          resultados da LinearB para comparação.
+        </p>
+
+        <div class="roadmap">
+          <article>
+            <div><h3>Descobrir o contrato real do repositório</h3><p>Planos, rulesets, CODEOWNERS, checks, branches, deploys, Jira e configuração LinearB.</p></div>
+          </article>
+          <article>
+            <div><h3>Usar duas identidades reais de review</h3><p>Testar autoaprovação, approval obsoleto após mudança inferior e aprovação do último push.</p></div>
+          </article>
+          <article>
+            <div><h3>Repetir a disputa entre stacks</h3><p>Quatro identidades, stacks compatíveis e conflitantes, PR comum intercalada e nenhum bypass.</p></div>
+          </article>
+          <article>
+            <div><h3>Medir resultados reais na LinearB</h3><p>Comparar PR única, stack + queue nativas, fluxo de release e uma fila de mercado.</p></div>
+          </article>
+          <article>
+            <div><h3>Pilotar Mergify e Aviator</h3><p>Mesmos commits, reviews, CI, falhas e regras de identidade. Adicionar Trunk ou Graphite só para a lacuna específica.</p></div>
+          </article>
+        </div>
+      </section>
+
+      <section id="sources">
+        <p class="eyebrow">Rastreabilidade</p>
+        <h2>Fontes e evidências reproduzíveis.</h2>
+        <p class="section-intro">
+          As afirmações deste relatório vêm dos registros públicos do laboratório,
+          execuções do GitHub e documentação primária dos produtos.
+        </p>
+
+        <ol class="sources">
+          <li><a href="baseline-results-2026-08-05.md">Lab: baseline da stack nativa</a></li>
+          <li><a href="protected-stack-results-2026-08-06.md">Lab: gate protegido de aprovação</a></li>
+          <li><a href="native-merge-queue-results-2026-08-06.md">Lab: merge queue nativa</a></li>
+          <li><a href="concurrent-gh-stack-results-2026-08-06.md">Lab: três stacks concorrentes</a></li>
+          <li><a href="tool-comparison-and-recommendation-2026-08-06.md">Comparação completa e plano de testes</a></li>
+          <li><a href="https://github.github.com/gh-stack/guides/stacked-prs/">Guia GitHub Stacked PRs</a></li>
+          <li><a href="https://github.github.com/gh-stack/reference/cli/">Referência da CLI GitHub Stacked PRs</a></li>
+          <li><a href="https://github.github.com/gh-stack/reference/rest-api/">Referência REST GitHub Stacked PRs</a></li>
+          <li><a href="https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue">GitHub Merge Queue</a></li>
+          <li><a href="https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/approving-a-pull-request-with-required-reviews">GitHub required reviews</a></li>
+          <li><a href="https://google.github.io/eng-practices/review/developer/small-cls.html">Google Engineering Practices: Small CLs</a></li>
+          <li><a href="https://linearb.io/resources/quickstart-guide-cycle-time">LinearB Cycle Time guide</a></li>
+          <li><a href="https://docs.mergify.com/merge-queue/stacks/">Mergify stack-aware queue</a></li>
+          <li><a href="https://docs.aviator.co/mergequeue/how-to-guides/merging-stacked-prs">Aviator stacked merge</a></li>
+          <li><a href="https://docs.trunk.io/merge-queue/using-the-queue/stacked-pull-requests">Trunk stacked PR queue</a></li>
+          <li><a href="https://www.git-town.com/commands/ship.html">Git Town ship guidance</a></li>
+          <li><a href="https://sapling-scm.com/docs/git/sapling-stack/">Sapling PR stacks</a></li>
+          <li><a href="https://gerrit-review.googlesource.com/Documentation/cross-repository-changes.html">Gerrit topic submission</a></li>
+        </ol>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    <div class="shell">
+      Laboratório sintético de engenharia · Sem código-fonte ou credenciais MadeiraMadeira ·
+      Gerado a partir de evidências reproduzíveis no GitHub em 06 ago 2026.
+    </div>
+  </footer>
+</body>
+</html>
