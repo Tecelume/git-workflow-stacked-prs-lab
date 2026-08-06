@@ -36,6 +36,10 @@ target repository and the evidence is recorded.
 
 - [Native Stacked PRs baseline — 2026-08-05](docs/baseline-results-2026-08-05.md)
 - [Protected Stacked PRs — approval gate — 2026-08-06](docs/protected-stack-results-2026-08-06.md)
+- [Native merge queue and public-stack recovery — 2026-08-06](docs/native-merge-queue-results-2026-08-06.md)
+- [Three concurrent gh-stack developers — 2026-08-06](docs/concurrent-gh-stack-results-2026-08-06.md)
+- [Tool comparison, workflow answer, and next test plan — 2026-08-06](docs/tool-comparison-and-recommendation-2026-08-06.md)
+- [Shareable HTML evidence report — 2026-08-06](docs/git-workflow-evidence-2026-08-06.html)
 
 ## Local checks
 
